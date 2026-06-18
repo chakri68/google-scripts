@@ -50,11 +50,25 @@ def connect(user: str, password: str, mailbox: str) -> imaplib.IMAP4_SSL:
     try:
         imap.login(user, password)
     except imaplib.IMAP4.error as e:
-        sys.exit(
-            f"Login failed: {e}\n"
+        detail = e.args[0].decode() if e.args and isinstance(e.args[0], bytes) else str(e)
+        hint = (
             "Check GMAIL_USER and that GMAIL_APP_PASSWORD is a valid app password "
             "(https://myaccount.google.com/apppasswords)."
         )
+        if "IMAP" in detail.upper():
+            # e.g. "Your account is not enabled for IMAP use."
+            hint = (
+                "IMAP is not enabled for this account. In Gmail: Settings -> "
+                "'Forwarding and POP/IMAP' -> Enable IMAP. On a Workspace domain "
+                "(e.g. *.in/company accounts) an admin may have to enable it."
+            )
+        elif "WebLogin" in detail or "support.google.com/mail/?p" in detail:
+            hint = (
+                "Google is blocking this sign-in. App passwords require 2-Step "
+                "Verification to be ON, and the account/org must allow app passwords. "
+                "Workspace admins often disable app passwords entirely."
+            )
+        sys.exit(f"Login failed.\n  Gmail said: {detail}\n  {hint}")
     # readonly=True so nothing is marked as read just by fetching.
     typ, _ = imap.select(f'"{mailbox}"', readonly=True)
     if typ != "OK":
@@ -160,13 +174,21 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    user = args.user or input("Gmail address: ").strip()
-    password = os.environ.get("GMAIL_APP_PASSWORD") or getpass.getpass(
-        "App password: "
-    )
+    user = (args.user or input("Gmail address: ")).strip()
+    password = os.environ.get("GMAIL_APP_PASSWORD") or getpass.getpass("App password: ")
+    # App passwords are shown with spaces ("abcd efgh ..."); Gmail wants them
+    # removed. Also strip any stray whitespace/newline from env vars.
+    password = password.replace(" ", "").strip()
 
     if not user or not password:
         sys.exit("A Gmail address and app password are required.")
+
+    # Masked diagnostic: confirms what credentials were actually read in.
+    print(
+        f"Auth as {user!r} | app-password length after stripping spaces: "
+        f"{len(password)} (Gmail app passwords are 16 chars)",
+        file=sys.stderr,
+    )
 
     imap = connect(user, password, args.mailbox)
     try:
