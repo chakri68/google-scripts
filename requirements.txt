@@ -1,0 +1,2 @@
+# No third-party dependencies — the script uses only the Python standard library
+# (imaplib, email, zipfile). Requires Python 3.10+.
